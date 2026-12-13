@@ -56,6 +56,9 @@ def cell(raw, i, j):
     return "" if v is None or (isinstance(v, float) and v != v) else unicodedata.normalize("NFKC", str(v)).strip()
 
 
+LABEL = {}
+
+
 def summary(b):
     """総括表：根拠条文の列が埋まった行から次の措置までを1つの措置とし、措置名（複数行）と、
     最新年度の 適用件数・適用法人数・適用総額（千円）を読む。"""
@@ -71,6 +74,7 @@ def summary(b):
         ycols = [j for j in range(raw.shape[1]) if re.search(r"\d+年度", cell(raw, hdr, j))]
         oc.check(ycols, "総括表の年度の列が見つかりません")
         y0 = ycols[-1]
+        LABEL["year"] = cell(raw, hdr, y0)
         cols = {}
         for j in range(y0, min(y0 + 3, raw.shape[1])):
             h = cell(raw, hdr + 1, j)
@@ -187,7 +191,9 @@ def run():
     crows = sorted([{"code": c, "amt": v["amt"] / 1e8, "n": v["n"], "measures": "・".join(v["m"][:6])[:120]} for c, v in codes.items()],
                    key=lambda r: -r["amt"])
     krows = sorted([{"kind": k, "share": v[0] / v[1], "top": v[0], "total": v[1], "n": v[2]} for k, v in kinds.items()], key=lambda r: -r["share"])
-    per = "%d年度提出の報告書（%d年度分の申告）" % (fy, fy - 1)
+    yl = re.sub(r"\s", "", LABEL.get("year", ""))
+    yl = ("令和" + yl) if yl and not yl.startswith(("令和", "平成")) else yl
+    per = "租税特別措置の適用実態調査（%s分）" % (yl or "最新")
     meth = ("財務省「租税特別措置の適用実態調査の結果に関する報告書」（%s）の総括表（措置ごとの適用件数・適用総額）と、"
             "措置別の高額適用額（第一〜第十順位、単体法人）から、上位10社の適用額の合計÷適用総額を計算しました。"
             "上位10社の合計が総額を超える行（表の読み違いの可能性）は除いています。適用額は、税額控除なら控除額、特別償却なら償却額など、"
