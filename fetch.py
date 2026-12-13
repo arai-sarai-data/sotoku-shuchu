@@ -48,62 +48,91 @@ def name_col(raw):
     return best
 
 
+def cell(raw, i, j):
+    try:
+        v = raw.iat[i, j]
+    except IndexError:
+        return ""
+    return "" if v is None or (isinstance(v, float) and v != v) else unicodedata.normalize("NFKC", str(v)).strip()
+
+
 def summary(b):
-    """総括表：措置名 → (適用件数, 適用総額)。"""
+    """総括表：根拠条文の列が埋まった行から次の措置までを1つの措置とし、措置名（複数行）と、
+    最新年度の 適用件数・適用法人数・適用総額（千円）を読む。"""
     out = {}
     for sh, raw in pd.read_excel(io.BytesIO(b), sheet_name=None, header=None, dtype=object).items():
-        nc = name_col(raw)
-        cc = next((c for c in range(raw.shape[1]) if "適用件数" in header_text(raw, c)), None)
-        tc = next((c for c in range(raw.shape[1]) if "適用総額" in header_text(raw, c) or ("適用額" in header_text(raw, c) and "総" in header_text(raw, c))), None)
-        if nc is None or cc is None or tc is None:
+        if raw.empty:
             continue
-        cur, mul = "", unit(raw)
-        for _, r in raw.iterrows():
-            nm = norm(r.iloc[nc]) if pd.notna(r.iloc[nc]) else ""
-            if nm and not re.fullmatch(r"[\d.,\-]+", nm):
-                cur = nm
-            n, t = oc.num(r.iloc[cc]), oc.num(r.iloc[tc])
-            t = t * mul if t is not None else None
-            if cur and n is not None and t is not None and n > 0 and t > 0 and "合計" not in cur:
-                out.setdefault(cur, (n, t))
+        hdr = next((i for i in range(min(10, len(raw))) if any("措置名" in cell(raw, i, j) for j in range(raw.shape[1]))), None)
+        if hdr is None:
+            continue
+        cc = next(j for j in range(raw.shape[1]) if "根拠条文" in cell(raw, hdr, j))
+        nc = next(j for j in range(raw.shape[1]) if "措置名" in cell(raw, hdr, j))
+        ycols = [j for j in range(raw.shape[1]) if re.search(r"\d+年度", cell(raw, hdr, j))]
+        oc.check(ycols, "総括表の年度の列が見つかりません")
+        y0 = ycols[-1]
+        cols = {}
+        for j in range(y0, min(y0 + 3, raw.shape[1])):
+            h = cell(raw, hdr + 1, j)
+            if "件数" in h:
+                cols["n"] = j
+            elif "法人数" in h:
+                cols["corp"] = j
+            elif "総額" in h:
+                cols["total"] = j
+                mul = 1e3 if "千円" in h else (1e6 if "百万円" in h else 1.0)
+        oc.check(len(cols) == 3, "総括表の列（件数・法人数・総額）が見つかりません: %s" % cols)
+        cur, name, got = None, "", False
+        for i in range(hdr + 2, len(raw)):
+            if cell(raw, i, cc):
+                if cur and name:
+                    out.setdefault(norm(name), cur)
+                name, cur, got = "", None, False
+            t = cell(raw, i, nc)
+            if t and not got:
+                name += t
+            n, t2 = oc.num(cell(raw, i, cols["n"])), oc.num(cell(raw, i, cols["total"]))
+            if not got and n and t2:
+                cur, got = (n, t2 * mul), True
+        if cur and name:
+            out.setdefault(norm(name), cur)
     return out
 
 
 def top10(b):
-    """高額適用額：措置名 → 上位の適用額のリスト（横に第一〜第十順位が並ぶ形と、縦に並ぶ形の両方に対応）。"""
+    """高額適用額：4列ずつ横に並んだ措置のブロック（措置名・順位・法人コード・適用額・上位合計金額）を読む。
+    法人コードは財務省が付けた匿名の番号（企業名は公表されていない）。"""
     out = {}
     for sh, raw in pd.read_excel(io.BytesIO(b), sheet_name=None, header=None, dtype=object).items():
-        nc = name_col(raw)
-        if nc is None:
+        if raw.empty:
             continue
-        rank_cols = [c for c in range(raw.shape[1]) if re.search(r"第?(一|二|三|四|五|六|七|八|九|十|\d+)順?位", header_text(raw, c))]
-        if len(rank_cols) >= 5:            # 横並び
-            cur = ""
-            for _, r in raw.iterrows():
-                nm = norm(r.iloc[nc]) if pd.notna(r.iloc[nc]) else ""
-                if nm and not re.fullmatch(r"[\d.,\-]+", nm):
-                    cur = nm
-                vals = [oc.num(r.iloc[c]) for c in rank_cols]
-                vals = [v * unit(raw) for v in vals if v is not None and v > 0]
-                if cur and len(vals) >= 1 and cur not in out:
-                    out[cur] = vals[:10]
-            continue
-        rc = next((c for c in range(raw.shape[1]) if "順位" in header_text(raw, c)), None)
-        ac = next((c for c in range(raw.shape[1]) if "適用額" in header_text(raw, c)), None)
-        if rc is None or ac is None:
-            continue
-        cur, mul = "", unit(raw)
-        for _, r in raw.iterrows():               # 縦並び
-            nm = norm(r.iloc[nc]) if pd.notna(r.iloc[nc]) else ""
-            if nm and not re.fullmatch(r"[\d.,\-]+", nm) and not re.search(r"順位", nm):
-                cur = nm
-            rk = norm(r.iloc[rc]) if pd.notna(r.iloc[rc]) else ""
-            v = oc.num(r.iloc[ac])
-            v = v * mul if v else v
-            if cur and v and re.search(r"^(第?(一|二|三|四|五|六|七|八|九|十|\d{1,2})順?位?)$", rk):
-                out.setdefault(cur, [])
-                if len(out[cur]) < 10:
-                    out[cur].append(v)
+        for i in range(len(raw)):
+            for j in range(raw.shape[1]):
+                if cell(raw, i, j).replace(" ", "").replace("\u3000", "") != "順位":
+                    continue
+                code_c = next((k for k in range(j, j + 8) if "法人コード" in cell(raw, i, k)), None)
+                amt_c = next((k for k in range(j, j + 10) if "適用額" in cell(raw, i, k)), None)
+                if code_c is None or amt_c is None:
+                    continue
+                mul = 1e3 if "千円" in cell(raw, i, amt_c) else 1.0
+                name = ""
+                for k in range(i - 1, max(-1, i - 8), -1):
+                    t = cell(raw, k, code_c)
+                    if t and "特別措置" not in t and "法人税関係" not in t:
+                        name = t
+                        break
+                tops, total = [], None
+                for k in range(i + 1, min(len(raw), i + 30)):
+                    head = cell(raw, k, j)
+                    if "上位合計" in head:
+                        total = oc.num(cell(raw, k, amt_c))
+                        break
+                    if head == "第":
+                        v = oc.num(cell(raw, k, amt_c))
+                        if v is not None:
+                            tops.append((cell(raw, k, code_c), v * mul))
+                if name and tops:
+                    out.setdefault(norm(name), {"tops": tops, "total": (total * mul) if total else sum(v for _, v in tops)})
     return out
 
 
@@ -131,25 +160,32 @@ def run():
     oc.check(got, "報告書のExcelを読めませんでした")
     fy, page, S, T = got
     rows, bad = [], 0
-    for nm, tops in T.items():
+    codes = defaultdict(lambda: {"amt": 0.0, "n": 0, "m": []})
+    for nm, tv in T.items():
         k = match(nm, S)
         if not k:
             continue
         n, total = S[k]
-        top = sum(tops)
+        tops = [v for _, v in tv["tops"]]
+        top = tv["total"]
         if top > total * 1.001 or total <= 0:          # 検算：上位10社の合計は総額を超えない
             bad += 1
             continue
         kind = "税額控除" if "控除" in k else ("特別償却" if "償却" in k else ("準備金" if "準備金" in k else ("所得の特別控除・損金算入" if re.search(r"損金|所得", k) else "その他")))
+        for code, v in tv["tops"]:
+            if code:
+                c = codes[code]; c["amt"] += v; c["n"] += 1; c["m"].append(k)
         rows.append({"measure": k, "kind": kind, "share": top / total, "top": top / 1e8, "total": total / 1e8, "n": int(n),
                      "per_top": top / len(tops) / 1e8, "per_all": total / n / 1e8 if n else None, "gap": (top / len(tops)) / (total / n) if n else None})
     oc.log("集計できた措置", len(rows), "検算が合わず除外", bad)
     oc.check(len(rows) >= 20, "集計できた措置が少なすぎます(%d)" % len(rows))
-    big = sorted([r for r in rows if r["total"] >= 10], key=lambda r: -r["share"])
+    big = sorted([r for r in rows if r["total"] >= 10 and r["n"] > 10], key=lambda r: -r["share"])   # 10社以下の措置は100%になるのが当然なので除く
     amt = sorted(rows, key=lambda r: -r["top"])
     kinds = defaultdict(lambda: [0.0, 0.0, 0])
     for r in rows:
         a = kinds[r["kind"]]; a[0] += r["top"]; a[1] += r["total"]; a[2] += 1
+    crows = sorted([{"code": c, "amt": v["amt"] / 1e8, "n": v["n"], "measures": "・".join(v["m"][:6])[:120]} for c, v in codes.items()],
+                   key=lambda r: -r["amt"])
     krows = sorted([{"kind": k, "share": v[0] / v[1], "top": v[0], "total": v[1], "n": v[2]} for k, v in kinds.items()], key=lambda r: -r["share"])
     per = "%d年度提出の報告書（%d年度分の申告）" % (fy, fy - 1)
     meth = ("財務省「租税特別措置の適用実態調査の結果に関する報告書」（%s）の総括表（措置ごとの適用件数・適用総額）と、"
@@ -166,7 +202,7 @@ def run():
             {"key": "gap", "label": "上位1社あたり÷全体の平均", "label_en": "Top-10 avg ÷ overall avg", "type": "num", "fmt": "0"},
             {"key": "kind", "label": "種類", "label_en": "Type"}]
     R = [{"id": "share", "tab": "上位10社の独占度", "tab_en": "Concentration", "title": "減税の大半を、ごく少数の会社が受けている措置", "title_en": "Tax breaks dominated by 10 companies",
-          "desc": "適用総額10億円以上の措置。報告書では企業名は公表されていません。", "rows": big, "columns": cols, "method": meth, "method_en": meth_en,
+          "desc": "適用総額10億円以上で、11件以上適用された措置。報告書では企業名は公表されていません。", "rows": big, "columns": cols, "method": meth, "method_en": meth_en,
           "share_label": "measure", "share_value": "share", "trend": oc.trend(big, "kind", 20, "措置", "措置")},
          {"id": "top", "tab": "上位10社の金額", "tab_en": "Top-10 amount", "title": "上位10社への適用額が大きい措置", "title_en": "Largest amounts to top 10",
           "rows": amt, "columns": cols, "method": meth, "method_en": meth_en, "share_label": "measure", "share_value": "top"},
@@ -174,10 +210,18 @@ def run():
           "share_label": "kind", "share_value": "share",
           "columns": [{"key": "kind", "label": "種類", "label_en": "Type"}, {"key": "share", "label": "上位10社が占める割合", "label_en": "Top-10 share", "type": "num", "fmt": "pct", "bar": True},
                       {"key": "top", "label": "上位10社（億円）", "label_en": "Top 10", "type": "num", "fmt": "1"}, {"key": "total", "label": "総額（億円）", "label_en": "Total", "type": "num", "fmt": "1"},
-                      {"key": "n", "label": "措置数", "label_en": "Measures", "type": "num"}]}]
+                      {"key": "n", "label": "措置数", "label_en": "Measures", "type": "num"}]},
+         {"id": "company", "tab": "匿名の会社別", "tab_en": "By anonymous company", "title": "複数の減税で上位に入る会社（財務省の匿名コード）",
+          "title_en": "Companies at the top of several tax breaks (anonymous codes)",
+          "desc": "法人コードは財務省が付けた匿名の番号で、同じコードは同じ会社です。企業名は公表されていません。異なる種類の措置の適用額を合計しています。",
+          "rows": crows, "method": meth, "method_en": meth_en, "share_label": "code", "share_value": "amt",
+          "columns": [{"key": "code", "label": "法人コード（匿名）", "label_en": "Anonymous code"},
+                      {"key": "amt", "label": "上位に入った措置の適用額合計（億円）", "label_en": "Total (100M JPY)", "type": "num", "fmt": "1", "bar": True},
+                      {"key": "n", "label": "上位10社に入った措置の数", "label_en": "Measures", "type": "num"},
+                      {"key": "measures", "label": "措置", "label_en": "Measures"}]}]
     n50 = sum(1 for r in big if r["share"] >= 0.5)
     meta = {"data_period": per,
-            "headline": "適用総額10億円以上の%d措置のうち%d措置で、減税などの適用額の半分以上をわずか10社が受けていました。" % (len(big), n50),
+            "headline": "適用総額10億円以上・11件以上適用の%d措置のうち%d措置で、減税などの適用額の半分以上をわずか10社が受けていました。" % (len(big), n50),
             "headline_en": "In %d of %d major corporate tax breaks, just 10 companies took more than half of the total." % (n50, len(big)),
             "stats": [{"label": "集計した措置", "label_en": "Measures", "value": len(rows), "unit": "措置"},
                       {"label": "上位10社が半分以上を占める措置", "label_en": "Top-10 ≥ 50%", "value": n50, "unit": "措置"}], "sources": src}
