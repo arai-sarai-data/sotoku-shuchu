@@ -1,0 +1,45 @@
+{
+ "repo": "arai-sarai-data/sotoku-shuchu",
+ "title": "その減税、誰のもの？",
+ "title_en": "Who Gets the Corporate Tax Breaks?",
+ "short": "その減税、誰のもの？",
+ "short_en": "Who Gets the Corporate Tax Breaks?",
+ "tagline": "法人税の租税特別措置（特定の企業・業界向けの減税）。減税額のうち、上位10社がどれだけを受け取っているかを、措置ごとに並べました。",
+ "tagline_en": "Special corporate tax measures: for each one, how much of the total benefit goes to just the top 10 companies.",
+ "color": "#862e9c",
+ "hashtags": [
+  "租税特別措置",
+  "法人税",
+  "減税"
+ ],
+ "langs": [
+  "ja",
+  "en",
+  "zh",
+  "ko",
+  "es"
+ ],
+ "search": {
+  "placeholder": "措置名・業種で検索",
+  "placeholder_en": "Search"
+ },
+ "about": {
+  "what": "財務省「租税特別措置の適用実態調査の結果に関する報告書」（国会提出、毎年度）の、措置ごとの適用件数・適用額・上位10社の適用額（第十順位までの高額適用額）を集計します。",
+  "method": "上位10社集中度＝上位10社の適用額合計 ÷ 適用総額。適用額は、税額控除は控除額、特別償却は償却額など、措置の種類ごとに意味が異なります（同じ種類どうしで比べてください）。",
+  "notes": [
+   "報告書では企業名は公表されていません。",
+   "適用額は減税額そのものではない措置があります（所得控除・特別償却などは、税率を掛けた額が減税の目安）。",
+   "業界団体からの政治献金との照合は、政治資金収支報告書の文字データ化が済み次第追加します。"
+  ]
+ },
+ "contact": "arai-sarai-data@proton.me",
+ "title_zh": "这项减税归谁？",
+ "tagline_zh": "法人税的租税特别措施中，每项措施的减税额有多少集中在前10家公司？",
+ "short_zh": "这项减税归谁？",
+ "title_ko": "그 감세, 누구의 것인가",
+ "tagline_ko": "법인세 조세특별조치별로 감세액 중 상위 10개 회사가 얼마나 가져가는지 정리했습니다.",
+ "short_ko": "그 감세, 누구의 것인가",
+ "title_es": "¿Para quién son las rebajas fiscales?",
+ "tagline_es": "Medidas fiscales especiales: qué parte del beneficio total se llevan solo las 10 primeras empresas.",
+ "short_es": "¿Para quién son las rebajas fiscales?"
+}
